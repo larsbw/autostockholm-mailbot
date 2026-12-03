@@ -1,0 +1,28 @@
+# Hemlighetsskanning (PLATTFORMSSTANDARD S6.6, SEC-2), ur argo-bridge/scripts/mall/infor-ber-sec.sh. Läser indexet och skriver bara fil,
+# rad och mönster, aldrig värdet. Ett påhittat provvärde märks med `hemlighetsskanning:ok <skäl>` på samma rad.
+name: Hemlighetsskanning
+
+on:
+  pull_request:
+    paths: ['**', '!docs/**', '!scratchpad/**', '!**.md']
+  push:
+    branches: [main]
+    paths: ['**', '!docs/**', '!scratchpad/**', '!**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hemlighetsskanning-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  skanning:
+    name: Hemlighetsskanning
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Hemlighetsskanning
+        run: node scripts/hemlighetsskanning.mjs
