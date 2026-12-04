@@ -2,6 +2,8 @@
 
 **PLATTFORMSSTANDARD 1.0 gäller** (`~/dev/plattformsbesked/PLATTFORMSSTANDARD.md`). Läs den om versionen är ny.
 
+Passets första kommando är `node scripts/pass-vakt.mjs start` och det sista `node scripts/pass-vakt.mjs slut`, vad prompten än säger.
+
 **Version:** 1.4.1 · **Uppdaterad:** 2026-10-22
 
 Beteenderegler för AI-agenten i autostockholm-mailbot. Läses vid varje

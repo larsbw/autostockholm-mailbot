@@ -21,8 +21,10 @@ jobs:
   skanning:
     name: Hemlighetsskanning
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Hemlighetsskanning
         run: node scripts/hemlighetsskanning.mjs
+      - name: Passvaktens prov
+        run: node --test scripts/pass-vakt.test.mjs

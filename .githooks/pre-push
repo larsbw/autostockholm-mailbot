@@ -7,10 +7,12 @@
 set -euo pipefail
 fel=0
 # stdin: <lokal ref> <lokal sha> <fjärr-ref> <fjärr-sha>, en rad per ref som pushas.
+rader="$(cat)"
+printf '%s\n' "$rader" | node scripts/pass-vakt.mjs pre-push || fel=1
 while read -r _lokal_ref _lokal_sha fjarr_ref _fjarr_sha; do
   if [ "$fjarr_ref" = refs/heads/main ]; then
     echo "pre-push: direkt push till main nekas. Pusha en gren, öppna en pull request och merga när CI är grön." >&2
     fel=1
   fi
-done
+done <<< "$rader"
 exit "$fel"
