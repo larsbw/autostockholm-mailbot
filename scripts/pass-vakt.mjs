@@ -18,6 +18,9 @@
 //   RAP-2  en ny rapport har sammanfattning (HEAD, svit, grind, deploy, Kräver Lars), kartläggning, relevanstabell, tidslogg och
 //          Förbättringsförslag sist
 //   RAP-3  en rapport som redan finns på origin ändras eller tas aldrig bort
+//   GREN-1 plattformsbesked står på master (1.2.0). `start` byter tillbaka med git switch utan force och varnar, eller stoppar om bytet
+//          inte går; pre-push och slut nekar, eftersom inkorgen annars prövas mot fel innehåll. 2026-12-05 stod den delade klonen på
+//          en gammal gren main från 10.29 till 10.36 UTC, och alla inkorgar visade gammalt innehåll.
 //
 // Stämpeln ligger per arbetsträd (git rev-parse --absolute-git-dir, 1.1.0). Före 1.1.0 delade alla träd .git/pass-vakt/start.json, och
 // ett andra pass skrev över det förstas stämpel (regelgranskningen 2026-12-04, G3). `start` nekar när ett annat träd i samma repo har en
@@ -32,7 +35,7 @@ import { homedir } from 'node:os'
 import { basename, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-export const VERSION = '1.1.0'
+export const VERSION = '1.2.0'
 export const STAMPEL_MAX_TIMMAR = 16
 const NOLL = /^0+$/
 
@@ -91,6 +94,27 @@ export function oklaradeBesked(vidStart, inkorgNu, backlogg = '') {
   return vidStart.filter((n) => nu.has(n) && !backlogg.includes(n.replace(/\.(md|json)$/, '')))
 }
 
+/** INK-3 (regelrättningen 2026-12-04, B102 låg obyggt fast beskedet flyttats till klart/): ett besked i klart/ har ett kvitto, antingen
+ *  i filen <besked>.kvitto bredvid det eller på en rad i beskedet som börjar med "Kvitto:". Kvittot är ett backloggnummer som står i
+ *  docs/backlogg.md (till exempel B102 eller T-198), AVVISAT med skäl, eller INFO. Ut: null när kvittot duger, annars felet. */
+export function kvittoFel(beskedText, kvittoText, backlogg) {
+  const rader = [
+    ...String(kvittoText).split('\n'),
+    ...String(beskedText).split('\n').filter((r) => /^\s*kvitto:/i.test(r)),
+  ].map((r) => r.replace(/^\s*kvitto:\s*/i, '').trim()).filter(Boolean)
+  if (!rader.length) return 'kvitto saknas (backloggnummer, AVVISAT med skäl eller INFO i <besked>.kvitto)'
+  for (const r of rader) {
+    if (/^INFO\b/.test(r)) return null
+    if (/^AVVISAT\b/.test(r)) {
+      if (r.replace(/^AVVISAT[\s:,.-]*/, '').length >= 5) return null
+      continue
+    }
+    const id = r.match(/^([A-Z]{1,3}-?\d+)\b/)
+    if (id && new RegExp(`(^|[^A-Za-z0-9-])${id[1]}(?![0-9])`).test(backlogg)) return null
+  }
+  return `kvittot "${rader[0].slice(0, 40)}" är varken ett backloggnummer som finns i docs/backlogg.md, AVVISAT med skäl eller INFO`
+}
+
 /** Filer som inte kräver granskning: scratchpad/ och Markdown. Allt annat (kod, workflow, krokar, inställningar) kräver grinden. */
 export const behoverGrind = (filer) => filer.some((f) => !f.startsWith('scratchpad/') && !f.endsWith('.md'))
 
@@ -114,6 +138,14 @@ export function lasNamnStatus(utdata) {
     } else ut.push({ status: status[0], fil: delar[i++] })
   }
   return ut
+}
+
+/** GREN-1 (1.2.0): plattformsbesked står alltid på master. `gren` är klonens gren, '' för lös HEAD och null när katalogen saknas
+ *  eller inte är en klon (då prövas inget). */
+export const BESKED_GREN = 'master'
+export function beskedGrenFel(gren) {
+  if (gren === null || gren === BESKED_GREN) return null
+  return `plattformsbesked står på grenen ${gren || '(lös HEAD)'} i stället för ${BESKED_GREN}, så inkorgen visar fel innehåll (GREN-1)`
 }
 
 /** RAP-3: rapporter som fanns på origin och som pushen ändrar, tar bort eller byter namn på. */
@@ -227,6 +259,16 @@ function standardgren(rot) {
   return git(['rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main'], rot, { tyst: true }) ? 'main' : 'master'
 }
 
+/** git i plattformsbesked med uttrycklig --git-dir och --work-tree. I pre-push sätter git GIT_DIR till repots egen katalog, och
+ *  utan flaggorna läste vakten då repots gren i stället för plattformsbeskeds (första pushen med 1.2.0, pass 0.7.86). */
+const beskedGit = (m, args) => ['--git-dir', join(m.besked, '.git'), '--work-tree', m.besked, ...args]
+
+/** Klonens gren för GREN-1. null när plattformsbesked saknas eller inte har en egen .git. */
+function beskedGren(m) {
+  if (!existsSync(join(m.besked, '.git'))) return null
+  return (git(beskedGit(m, ['symbolic-ref', '--short', '--quiet', 'HEAD']), m.besked, { tyst: true }) ?? '').trim()
+}
+
 const stampelFel = (s) => {
   if (!s) return 'passet är inte startat: kör node scripts/pass-vakt.mjs start först (PAS-1)'
   const timmar = (NU() - s.tid) / 3600_000
@@ -238,7 +280,15 @@ function inkorgFel(m, s) {
   const nu = lasLista(m.inkorg)
   if (nu === null) return []
   const backlogg = lasText(join(m.rot, 'docs', 'backlogg.md'))
-  return oklaradeBesked(s?.inkorg ?? [], nu, backlogg).map((n) => `besked ej taget eller avvisat: ${m.inkorgNamn}/inkorg/${n} (INK-2)`)
+  const fel = oklaradeBesked(s?.inkorg ?? [], nu, backlogg).map((n) => `besked ej taget eller avvisat: ${m.inkorgNamn}/inkorg/${n} (INK-2)`)
+  // INK-3: varje besked från starten som nu ligger i klart/ har ett kvitto.
+  const klart = join(m.besked, m.inkorgNamn, 'klart')
+  for (const n of s?.inkorg ?? []) {
+    if (!existsSync(join(klart, n))) continue
+    const f = kvittoFel(lasText(join(klart, n)), lasText(join(klart, `${n}.kvitto`)), backlogg)
+    if (f) fel.push(`${m.inkorgNamn}/klart/${n}: ${f} (INK-3)`)
+  }
+  return fel
 }
 
 // ---------- kommandon ----------
@@ -271,7 +321,15 @@ export function start(m, { utanNat = false, parallellt = '' } = {}) {
   } else varningar.push('ingen tidigare rapport hittades i scratchpad/')
   // Inkorgen (regel 7.3, S3.2).
   if (existsSync(m.besked)) {
-    if (!utanNat && git(['pull', '--ff-only', '--quiet'], m.besked, { tid: 90_000 }) === null) varningar.push('git pull i plattformsbesked misslyckades')
+    // GREN-1: klonen byts tillbaka till master utan force (git vägrar hellre än skriver över andras ändringar).
+    const gf = beskedGrenFel(beskedGren(m))
+    let grenOk = !gf
+    if (gf) {
+      grenOk = git(beskedGit(m, ['switch', '--quiet', BESKED_GREN]), m.besked, { tyst: true }) !== null && !beskedGrenFel(beskedGren(m))
+      if (grenOk) varningar.push(`${gf}. Bytt tillbaka till ${BESKED_GREN} med git switch`)
+      else fel.push(`${gf}. Bytet till ${BESKED_GREN} gick inte, byt aldrig med force över andras ändringar`)
+    }
+    if (grenOk && !utanNat && git(beskedGit(m, ['pull', '--ff-only', '--quiet', 'origin', BESKED_GREN]), m.besked, { tid: 90_000 }) === null) varningar.push('git pull i plattformsbesked misslyckades')
   } else varningar.push(`plattformsbesked saknas på ${m.besked}`)
   const inkorg = lasLista(m.inkorg) ?? []
   console.log(`Inkorg ${m.inkorgNamn}: ${inkorg.length} besked`)
@@ -306,6 +364,8 @@ export function prePush(m, rader) {
   const s = lasStampel(m)
   const sf = stampelFel(s)
   if (sf) fel.push(sf)
+  const gf = beskedGrenFel(beskedGren(m))
+  if (gf) fel.push(gf)
   fel.push(...inkorgFel(m, s))
   const gren = standardgren(m.rot)
   const paOrigin = new Set((git(['ls-tree', '-r', '--name-only', `origin/${gren}`, '--', 'scratchpad'], m.rot, { tyst: true }) ?? '').split('\n').filter(Boolean))
@@ -354,6 +414,8 @@ export function slut(m) {
   const s = lasStampel(m)
   const sf = stampelFel(s)
   if (sf) fel.push(sf)
+  const gf = beskedGrenFel(beskedGren(m))
+  if (gf) fel.push(gf)
   fel.push(...inkorgFel(m, s))
   if ((git(['status', '--porcelain'], m.rot) ?? 'x').trim()) fel.push('arbetsträdet är inte rent: committa rapporten och passets filer')
   // Passets rapport: en spårad rapport med tidsstämpel efter start.

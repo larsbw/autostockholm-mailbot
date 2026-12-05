@@ -10,6 +10,8 @@ import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import {
   andraPass,
+  beskedGrenFel,
+  kvittoFel,
   andradeRapporter,
   arGrindfil,
   arRapport,
@@ -209,10 +211,23 @@ test('flödet: utan start nekas, med start och klarad inkorg släpps', () => {
   assert.equal(r.status, 1)
   assert.match(r.stderr, /INK-2/)
 
-  // beskedet flyttat till klart: släpps
+  // beskedet flyttat till klart utan kvitto: nekas (INK-3)
   execFileSync('mv', [join(u.besked, 'syster', 'inkorg', 'BESKED-Bridge-prov-20261204-0700.md'), join(u.besked, 'syster', 'klart')]) // moduler-kontroll:ok påhittad provmiljö
   r = vakt(u, ['pre-push'], pushRad(u))
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /INK-3/)
+  // kvitto med ett nummer som inte står i backloggen: nekas
+  writeFileSync(join(u.besked, 'syster', 'klart', 'BESKED-Bridge-prov-20261204-0700.md.kvitto'), 'B999\n') // moduler-kontroll:ok påhittad provmiljö
+  assert.match(vakt(u, ['pre-push'], pushRad(u)).stderr, /INK-3/)
+  // kvitto INFO: släpps
+  writeFileSync(join(u.besked, 'syster', 'klart', 'BESKED-Bridge-prov-20261204-0700.md.kvitto'), 'INFO bara upplysning\n') // moduler-kontroll:ok påhittad provmiljö
+  r = vakt(u, ['pre-push'], pushRad(u))
   assert.equal(r.status, 0, r.stderr)
+  // mutant utan INK-3 släpper det som saknar kvitto
+  rmSync(join(u.besked, 'syster', 'klart', 'BESKED-Bridge-prov-20261204-0700.md.kvitto')) // moduler-kontroll:ok påhittad provmiljö
+  const utanKvitto = mutant('kvitto', 'if (f) fel.push(', 'if (false && f) fel.push(')
+  assert.equal(vakt(u, ['pre-push'], pushRad(u), utanKvitto).status, 0)
+  assert.equal(vakt(u, ['pre-push'], pushRad(u)).status, 1)
 })
 
 test('GRI-1: kod utan godkänd granskning nekas, rapport utan kod släpps', () => {
@@ -366,7 +381,7 @@ test('mutanter: utan inkorgsspärren, grindspärren eller startspärren släpps 
   const r0 = vakt(u, ['pre-push'], pushRad(u), utanStart)
   assert.doesNotMatch(r0.stderr, /PAS-1/)
   assert.equal(vakt(u, ['start']).status, 0)
-  const utanInkorg = mutant('inkorg', 'return oklaradeBesked(s?.inkorg ?? [], nu, backlogg)', 'return [].filter(() => nu && backlogg && s)')
+  const utanInkorg = mutant('inkorg', 'const fel = oklaradeBesked(s?.inkorg ?? [], nu, backlogg)', 'const fel = [].filter(() => nu && backlogg && s)')
   const r1 = vakt(u, ['pre-push'], pushRad(u), utanInkorg)
   assert.doesNotMatch(r1.stderr, /INK-2/)
   const utanGrind = mutant('grind', 'if (behoverGrind(filer)) {', 'if (false && behoverGrind(filer)) {')
@@ -376,4 +391,70 @@ test('mutanter: utan inkorgsspärren, grindspärren eller startspärren släpps 
   const r3 = vakt(u, ['pre-push'], pushRad(u))
   assert.match(r3.stderr, /INK-2/)
   assert.match(r3.stderr, /GRI-1/)
+})
+
+test('kvittoFel: backloggnummer som finns, AVVISAT med skäl eller INFO (INK-3)', () => {
+  const b = '| B102 | x |\n| T-198 | y |\n'
+  assert.match(kvittoFel('', '', b), /kvitto saknas/)
+  assert.equal(kvittoFel('', 'B102\n', b), null)
+  assert.equal(kvittoFel('', 'T-198', b), null)
+  assert.match(kvittoFel('', 'B10', b), /varken/)
+  assert.match(kvittoFel('', 'B1020', b), /varken/)
+  assert.equal(kvittoFel('# Besked\nKvitto: B102\n', '', b), null)
+  assert.match(kvittoFel('', 'AVVISAT', b), /varken/)
+  assert.equal(kvittoFel('', 'AVVISAT: fel mottagare', b), null)
+  assert.equal(kvittoFel('', 'INFO', b), null)
+  assert.match(kvittoFel('Texten nämner B102 men utan kvittorad', '', b), /kvitto saknas/)
+})
+
+test('GREN-1: plattformsbesked på fel gren byts tillbaka vid start och nekas i pre-push och slut (1.2.0)', () => {
+  const klon = (namn) => {
+    const u = uppsattning(namn)
+    git(u.besked, 'init', '-q', '-b', 'master')
+    git(u.besked, 'add', '-A')
+    git(u.besked, 'commit', '-q', '-m', 'start')
+    git(u.besked, 'switch', '-q', '-c', 'main')
+    return u
+  }
+  const gren = (u) => git(u.besked, 'symbolic-ref', '--short', 'HEAD').trim()
+  const u = klon('gren')
+  assert.match(vakt(u, ['pre-push'], pushRad(u)).stderr, /GREN-1/)
+  assert.match(vakt(u, ['slut']).stderr, /GREN-1/)
+  // mutanter: utan spärren i pre-push, utan bytet och utan prövningen släpps fel gren
+  assert.doesNotMatch(vakt(u, ['pre-push'], pushRad(u), mutant('gren-sparr', 'if (gf) fel.push(gf)', 'if (false) fel.push(gf)')).stderr, /GREN-1/)
+  assert.doesNotMatch(vakt(u, ['pre-push'], pushRad(u), mutant('gren-fel', 'if (gren === null || gren === BESKED_GREN) return null', 'return null')).stderr, /GREN-1/)
+  assert.equal(vakt(u, ['start'], '', mutant('gren-byte', 'grenOk = git(beskedGit(m, [', 'grenOk = false && git(beskedGit(m, [')).status, 1)
+  assert.equal(gren(u), 'main')
+  // start byter tillbaka utan force och varnar
+  const r = vakt(u, ['start'])
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /GREN-1\)\. Bytt tillbaka till master/)
+  assert.equal(gren(u), 'master')
+  assert.doesNotMatch(vakt(u, ['pre-push'], pushRad(u)).stderr, /GREN-1/)
+  // som en riktig krok: git sätter GIT_DIR till repots katalog, och grenen ska ändå läsas ur plattformsbesked
+  const krok = (fil) =>
+    spawnSync('node', [fil, 'pre-push'], {
+      cwd: u.klon,
+      input: pushRad(u),
+      encoding: 'utf8',
+      env: { ...process.env, GIT_DIR: join(u.klon, '.git'), PASS_VAKT_BESKED: u.besked, PASS_VAKT_UTAN_NAT: '1', PASS_VAKT_NU: String(Date.UTC(2026, 11, 4, 8, 0)) },
+    }).stderr
+  assert.doesNotMatch(krok(VAKT), /GREN-1/)
+  // mutant utan --git-dir: repots egen gren (pass) läses som plattformsbeskeds och nekas
+  assert.match(krok(mutant('gren-gitdir', "const beskedGit = (m, args) => ['--git-dir', join(m.besked, '.git'), '--work-tree', m.besked, ...args]", 'const beskedGit = (m, args) => args')), /grenen pass i stället för master/)
+  // bytet går inte (en ändring som git inte skriver över): start stoppar, grenen och ändringen ligger kvar
+  const u2 = klon('gren2')
+  const fil = join(u2.besked, 'syster', 'inkorg', 'BESKED-Bridge-prov-20261204-0700.md') // moduler-kontroll:ok påhittad provmiljö
+  writeFileSync(fil, 'main\n') // moduler-kontroll:ok påhittad provmiljö
+  git(u2.besked, 'commit', '-q', '-a', '-m', 'pa-main')
+  writeFileSync(fil, 'lokal\n') // moduler-kontroll:ok påhittad provmiljö
+  const r2 = vakt(u2, ['start'])
+  assert.equal(r2.status, 1)
+  assert.match(r2.stderr, /GREN-1\)\. Bytet till master gick inte/)
+  assert.equal(gren(u2), 'main')
+  assert.equal(readFileSync(fil, 'utf8'), 'lokal\n')
+  // och en plattformsbesked utan egen klon prövas inte (provmiljöerna ovan)
+  assert.equal(beskedGrenFel(null), null)
+  assert.equal(beskedGrenFel('master'), null)
+  assert.match(beskedGrenFel(''), /lös HEAD/)
 })
