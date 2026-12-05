@@ -1,4 +1,4 @@
-VÄNTAR PÅ BESLUT · inkorg-vakten pass 0.7.87 · commit acc098c (PR med backlogg, merge-SHA i pull requesten)
+VÄNTAR PÅ BESLUT · inkorg-vakten pass 0.7.87 · commit acc098c (PR 7 öppen, ej mergad)
 2026-12-05 13:52 UTC
 
 ## Beslut
@@ -15,6 +15,7 @@ VÄNTAR PÅ BESLUT · inkorg-vakten pass 0.7.87 · commit acc098c (PR med backlo
 - Lars-kön: `lars/oppen/` finns inte i plattformsbesked. Frågorna står i kvitton som vakten skickar. Inget sökträff i `lars/beslut/` på gallring eller mailbot.
 - Passvaktens start: STOPP på grenen (HEAD saknade origin/main 2cc0424). Rättat med `git fetch` och ny gren från origin/main. Kontroll visade 4 avvikelser (CI-1, CI-2, RAM-1, SEC-3), inga rättade.
 - Passvakten hittades inte i `~/.local/share/argo-verktyg/`, repots egen `scripts/pass-vakt.mjs` kördes. `scripts/mall/pass-vakt.mjs` finns inte i repot.
+- PR 7 ej mergad: `gh pr merge` nekades av behörighetsklassificeraren. Kommandot kördes inte i annan form (S9.3). Inga CI-körningar rapporterades på PR 7 (docs-filter). Lars eller nästa pass mergar.
 - Ingen kodändring, ingen deploy, inget mail.
 
 ## Förbättringsförslag
