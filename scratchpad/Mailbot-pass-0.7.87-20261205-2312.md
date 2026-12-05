@@ -18,7 +18,10 @@ MB-3 i `docs/backlogg.md`: regnr-filtret (markera äldre trådar som lästa), Je
 
 ## Lars önskemål
 
-MB-3. Från beskedet (headlessauto S-MAILBOT): regnr-filter, Jev för triage och kvalitetsgrind, fler kategorier, direktåtkomst till Transportstyrelsen. Den sista är redan avgjord mot (beslutslogg 2026-08-27, ägaruppgifter avstås) och öppnas bara om Lars ändrar beslutet.
+- MB-3: regnr-filtret, markera äldre trådar som lästa (headlessauto S-MAILBOT punkt 1).
+- MB-3: Jev för triage och kvalitetsgrind, provpass på cirka 100 mejl (punkt 2).
+- MB-3: fler kategorier än A-traktor (punkt 3).
+- MB-3: direktåtkomst till Transportstyrelsen (punkt 4). Redan avgjord mot, beslutslogg 2026-08-27, ägaruppgifter avstås. Öppnas bara om Lars ändrar beslutet.
 
 ## Kartläggning
 
